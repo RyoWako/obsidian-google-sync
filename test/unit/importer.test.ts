@@ -144,3 +144,80 @@ describe("GoogleImporter (port-based)", () => {
         expect(vault.fm(childPath ?? "")?.parent).to.equal("[[parent-task-p1]]");
     });
 });
+
+describe("GoogleImporter importTasksEnabled", () => {
+    /** Same as makeImporter, but also returns every HTTP request made so tests can assert
+     * the Tasks endpoint was (or wasn't) called. */
+    function makeTrackedImporter(
+        vault: MemoryVault,
+        events: unknown[],
+        tasks: unknown[],
+        overrides: Partial<GoogleSyncSettings> = {},
+    ) {
+        const settings: GoogleSyncSettings = { ...DEFAULT_SETTINGS, taskListId: "L1", ...overrides };
+        const calls: HttpRequest[] = [];
+        const http: HttpFn = async (req) => {
+            calls.push(req);
+            const body = req.url.includes("/calendars/")
+                ? { items: events }
+                : req.url.includes("/tasks")
+                  ? { items: tasks }
+                  : { items: [] };
+            return { status: 200, headers: {}, text: JSON.stringify(body), json: body };
+        };
+        const importer = new GoogleImporter(
+            vault,
+            new GoogleCalendarClient(http, token, noWaitRetry),
+            new GoogleTasksClient(http, token, noWaitRetry),
+            () => settings,
+        );
+        return { importer, calls };
+    }
+
+    it("imports tasks when importTasksEnabled is unset (default)", async () => {
+        const vault = new MemoryVault();
+        const { importer, calls } = makeTrackedImporter(vault, [], [{ id: "t1", title: "Buy milk" }]);
+
+        const counts = await importer.importAll();
+
+        expect(counts.tasks).to.equal(1);
+        expect(counts.failed).to.equal(0);
+        expect(calls.some((c) => c.url.includes("/tasks"))).to.equal(true);
+    });
+
+    it("imports tasks when importTasksEnabled is explicitly true", async () => {
+        const vault = new MemoryVault();
+        const { importer, calls } = makeTrackedImporter(
+            vault,
+            [],
+            [{ id: "t1", title: "Buy milk" }],
+            { importTasksEnabled: true },
+        );
+
+        const counts = await importer.importAll();
+
+        expect(counts.tasks).to.equal(1);
+        expect(calls.some((c) => c.url.includes("/tasks"))).to.equal(true);
+    });
+
+    it("skips Tasks entirely when importTasksEnabled is false: no API call, no writes, no failures, no orphaning", async () => {
+        const vault = new MemoryVault();
+        vault.seed("tasks/buy-milk.md", { title: "Buy milk", googleId: "t1" });
+        const { importer, calls } = makeTrackedImporter(
+            vault,
+            [],
+            [{ id: "t1", title: "Buy milk" }],
+            { importTasksEnabled: false },
+        );
+
+        const counts = await importer.importAll();
+
+        expect(counts.tasks).to.equal(0);
+        expect(counts.failed).to.equal(0);
+        expect(counts.orphaned).to.equal(0);
+        expect(calls.some((c) => c.url.includes("/tasks"))).to.equal(false);
+        // Existing task note is left exactly as seeded: not rewritten, not orphaned.
+        expect(vault.fm("tasks/buy-milk.md")?.title).to.equal("Buy milk");
+        expect(vault.paths().filter((p) => p.startsWith("tasks/"))).to.have.length(1);
+    });
+});

@@ -24,6 +24,10 @@ export interface GoogleSyncSettings {
     importOnStartup: boolean;
     importOnlyDefaultCalendar: boolean;
     importOnlyDefaultTaskList: boolean;
+    /** When false, importAll() skips Google Tasks entirely: no Tasks API calls, no writes
+     * under tasksFolder, no task orphan scanning. Defaults to true so existing installs
+     * (plugin and headless) keep syncing both Calendar and Tasks unchanged. */
+    importTasksEnabled: boolean;
     importPastDays: number;
     importFutureDays: number;
     recurringEventFilterMode: RecurringFilterMode;
@@ -55,6 +59,7 @@ export const DEFAULT_SETTINGS: GoogleSyncSettings = {
     importOnStartup: false,
     importOnlyDefaultCalendar: true,
     importOnlyDefaultTaskList: true,
+    importTasksEnabled: true,
     importPastDays: 7,
     importFutureDays: 90,
     recurringEventFilterMode: "allow",

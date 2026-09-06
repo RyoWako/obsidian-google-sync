@@ -94,12 +94,18 @@ export class GoogleImporter {
             counts.failed++;
             console.error("[google-sync] event import failed", e);
         }
-        try {
-            await this.importTasks(counts, options, seen);
-            seen.tasksComplete = true;
-        } catch (e) {
-            counts.failed++;
-            console.error("[google-sync] task import failed", e);
+        // importTasksEnabled: false (headless Calendar-only mode) skips this phase
+        // entirely — no Tasks API call, no writes under tasksFolder, and no failure
+        // recorded. seen.tasksComplete stays false, so the orphan scan below already
+        // skips task notes (same as an incomplete/failed listing).
+        if (this.settings().importTasksEnabled) {
+            try {
+                await this.importTasks(counts, options, seen);
+                seen.tasksComplete = true;
+            } catch (e) {
+                counts.failed++;
+                console.error("[google-sync] task import failed", e);
+            }
         }
         // Startup (createOnly) imports stay additions-only; full imports also file notes
         // whose Google item was deleted into orphaned/ (confirmed via direct GET).
