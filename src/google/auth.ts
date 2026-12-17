@@ -310,7 +310,12 @@ export class GoogleAuth {
                 this.retry,
             );
         } catch (e) {
-            // A revoked/expired refresh token won't recover — clear it and ask to reconnect.
+            // Only a refresh token Google has rejected (invalid_grant: revoked or expired) is gone for good:
+            // clear it and ask to reconnect. A network error, or a 5xx/429 that outlasted the retries, is
+            // temporary: keep the token so the next run can refresh it instead of forcing a re-login.
+            if (!isRevokedGrant(e)) {
+                throw new Error(`Google token refresh failed — will retry next run. (${(e as Error).message})`);
+            }
             await this.store.save(null);
             throw new Error(
                 `Google session expired — reconnect via Connect to Google. (${(e as Error).message})`,
@@ -319,4 +324,11 @@ export class GoogleAuth {
         await this.store.save(refreshed);
         return refreshed.accessToken;
     }
+}
+
+/** True when the token endpoint said the refresh token itself is no good (revoked or expired). */
+export function isRevokedGrant(e: unknown): boolean {
+    if (!(e instanceof GoogleApiError) || e.status !== 400) return false;
+    const body = e.body as { error?: unknown } | undefined;
+    return typeof body === "object" && body !== null && body.error === "invalid_grant";
 }

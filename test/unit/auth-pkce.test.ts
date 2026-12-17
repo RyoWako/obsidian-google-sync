@@ -197,6 +197,46 @@ describe("GoogleAuth", () => {
         expect(mem.get()).to.equal(null);
     });
 
+    const temporary: Array<[string, () => ReturnType<typeof jsonResp>]> = [
+        ["a 503 that outlasts the retries", () => jsonResp(503, { error: "backendError" })],
+        ["a 429 that outlasts the retries", () => jsonResp(429, {})],
+        ["a 400 that is not invalid_grant", () => jsonResp(400, { error: "invalid_request" })],
+        ["a 401 from the token endpoint", () => jsonResp(401, { error: "invalid_client" })],
+    ];
+    for (const [label, resp] of temporary) {
+        it(`keeps the refresh token on ${label}`, async () => {
+            const kept = { accessToken: "old", expiresAt: 0, refreshToken: "rt" };
+            const mem = memStore(kept);
+            const { fn } = fakeHttp([resp(), resp(), resp(), resp(), resp()]);
+            const auth = new GoogleAuth(fn, () => config, mem.store, () => 1_000_000, noWaitRetry);
+            let err: unknown;
+            try {
+                await auth.getAccessToken();
+            } catch (e) {
+                err = e;
+            }
+            expect((err as Error).message).to.contain("retry next run");
+            expect(mem.get()).to.deep.equal(kept);
+        });
+    }
+
+    it("keeps the refresh token when the network fails", async () => {
+        const kept = { accessToken: "old", expiresAt: 0, refreshToken: "rt" };
+        const mem = memStore(kept);
+        const fn = async (): Promise<never> => {
+            throw new Error("getaddrinfo ENOTFOUND oauth2.googleapis.com");
+        };
+        const auth = new GoogleAuth(fn, () => config, mem.store, () => 1_000_000, noWaitRetry);
+        let err: unknown;
+        try {
+            await auth.getAccessToken();
+        } catch (e) {
+            err = e;
+        }
+        expect((err as Error).message).to.contain("retry next run");
+        expect(mem.get()).to.deep.equal(kept);
+    });
+
     it("prepare() builds a consent URL synchronously that completeAuth accepts", async () => {
         const mem = memStore(null);
         const { fn } = fakeHttp([jsonResp(200, { access_token: "at", expires_in: 3600 })]);
